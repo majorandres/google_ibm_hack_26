@@ -39,7 +39,7 @@ One container on Google Cloud Run serves both the React app and the FastAPI API.
 flowchart LR
   rider["Rider's phone or browser<br/>React app, installable"]
 
-  subgraph gcp["Google Cloud · mich-riderecord · us-central1"]
+  subgraph gcp["Google Cloud · us-central1"]
     run["Cloud Run service: riderecord<br/>one container: FastAPI /api + React app<br/>1 to 2 instances"]
     fs[("Firestore<br/>logged trips")]
     bq[("BigQuery<br/>riderecord.trips<br/>3,000 synthetic trips")]
@@ -52,7 +52,7 @@ flowchart LR
     wx["watsonx.ai · Granite<br/>ibm/granite-4-h-small<br/>incident extraction, complaint drafts"]
   end
 
-  gh["GitHub Actions<br/>CI on every PR<br/>deploy on push to main"]
+  dep["scripts/deploy.sh<br/>run by hand"]
 
   rider -- "HTTPS" --> run
   run -- "audio" --> stt
@@ -60,7 +60,7 @@ flowchart LR
   run -- "save and read trips" --> fs
   run -- "dashboard query" --> bq
   sm -. "key injected at startup" .-> run
-  gh -- "build and push image" --> ar
+  dep -- "build and push image" --> ar
   ar -. "new revision" .-> run
 ```
 
@@ -97,11 +97,11 @@ The other two flows use the same pieces:
 
 ```mermaid
 flowchart LR
-  pr["Pull request"] --> ci["CI<br/>ruff + pytest · oxlint + build<br/>terraform validate · Docker smoke test"]
-  push["Push to main"] --> ci2["Same CI"] --> img["Docker build<br/>React build + Python app"] --> ar["Artifact Registry"] --> roll["Cloud Run rollout"] --> smoke["Smoke test<br/>GET /api/health"]
+  pr["Pull request or push to main"] --> ci["CI<br/>ruff + pytest · oxlint + build<br/>terraform validate · Docker smoke test"]
+  dep["scripts/deploy.sh<br/>run by hand"] --> img["Docker build<br/>React build + Python app"] --> ar["Artifact Registry"] --> tf["terraform apply<br/>Cloud Run rollout"]
 ```
 
-`scripts/deploy.sh` runs once to create everything with Terraform: the APIs, Artifact Registry, Firestore, the BigQuery dataset, Secret Manager, the service account and the Cloud Run service. After that, each merge to `main` only ships a new image. Docs-only pushes don't deploy.
+`scripts/deploy.sh` creates everything with Terraform: the APIs, Artifact Registry, Firestore, the BigQuery dataset, Secret Manager, the service account and the Cloud Run service. It is the only way to deploy. GitHub Actions runs CI and deploys nothing.
 
 ### Design decisions
 
@@ -126,7 +126,7 @@ flowchart LR
 | `infra/` | Terraform for Google Cloud: Cloud Run, Firestore, BigQuery, Artifact Registry, Secret Manager. |
 | `Dockerfile` | One image: FastAPI serves the API under `/api` and the built frontend at `/`. |
 | `scripts/deploy.sh` | Build, push, load BigQuery and `terraform apply`. |
-| `.github/workflows/` | CI on every PR; deploy to Cloud Run on every push to `main`. See [docs/ci-cd.md](docs/ci-cd.md). |
+| `.github/workflows/` | CI on every PR and every push to `main`. See [docs/ci-cd.md](docs/ci-cd.md). |
 | `seed_data.json` | Cited evidence for the pitch, real providers, real complaint channels. |
 | `generate_synthetic_trips.py` | Writes the synthetic dashboard data (fictional providers only). |
 | `docs/` | Project context, hackathon rules and Google Doc exports. |
@@ -184,26 +184,13 @@ bash scripts/deploy.sh
 
 It creates the registry and the BigQuery dataset, builds and pushes the image, loads the synthetic trips into `riderecord.trips`, applies the rest of `infra/` and prints the app URL.
 
-Terraform state is local (`infra/terraform.tfstate`, gitignored), so one person should own `deploy.sh`. After that first run, merging to `main` deploys through GitHub Actions; [docs/ci-cd.md](docs/ci-cd.md) has the setup.
+Terraform state is local (`infra/terraform.tfstate`, gitignored), so one person should own `deploy.sh`. Run it again to ship new code; merging to `main` does not deploy.
 
-### Live deployment
+### Past deployment (taken down)
 
-Deployed on November 13, 2026.
+The app ran on Cloud Run in the Google Cloud project `mich-riderecord` from November 13, 2026. The project, with all its data (Firestore trips, the BigQuery table, the images and the IBM key secret), was deleted on December 16, 2026, so there is no live URL. To run it again, deploy to a new project with `scripts/deploy.sh`.
 
-| | |
-|---|---|
-| App | https://riderecord-gghnd43xpq-uc.a.run.app (public, demo data only) |
-| Google Cloud project | `mich-riderecord`, region `us-central1` |
-| Service | Cloud Run `riderecord`, running as `riderecord-run@mich-riderecord.iam.gserviceaccount.com` |
-| Data | Firestore `(default)` for trips; BigQuery `mich-riderecord.riderecord.trips` (3,000 synthetic rows) |
-| Granite | Not hosted by us. The app calls `ibm/granite-4-h-small` on IBM watsonx.ai with the key in Secret Manager (`riderecord-ibmcloud-api-key`). |
-| Terraform state | On Esteban's machine only. Infra changes (env vars, scaling, secrets) have to be applied from there. |
-
-Check it with `curl https://riderecord-gghnd43xpq-uc.a.run.app/api/health`. It reports whether watsonx and Speech to Text are configured and where trips and stats come from.
-
-**Verified on the live app:** health, the web app, `/api/stats` from BigQuery, trips in Firestore, `/api/extract` through Granite, voice logging (`docs/demo-sentence.wav` through Speech to Text and Granite), and a GitHub Actions deploy from `main`.
-
-**Not verified yet:** `/api/complaints` on the live app.
+**Verified on that deployment:** health, the web app, `/api/stats` from BigQuery, trips in Firestore, `/api/extract` through Granite, and voice logging (`docs/demo-sentence.wav` through Speech to Text and Granite). `/api/complaints` was never checked on it.
 
 ### Problems we hit on the first deploy
 
