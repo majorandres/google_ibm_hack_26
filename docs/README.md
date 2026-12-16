@@ -17,7 +17,7 @@ The team pivoted to RideRecord on the afternoon of November 13, 2026. Before tha
 | `why-we-are-building-this.md` | One-page version: the person, the evidence, what we do and do not claim. |
 | `../README.md` | What is built, which tool does what, how to run and deploy. |
 | `hackathon-requirements.md` | Every hackathon rule and judging criterion, written as a checklist. |
-| `ci-cd.md` | The GitHub Actions workflows and their one-time setup. |
+| `ci-cd.md` | The GitHub Actions CI workflow. |
 | `../seed_data.json` | Cited evidence, real providers and real complaint channels. Entries marked `TODO_VERIFY` are not confirmed. |
 
 ### Google Doc exports (`google-doc/`)
